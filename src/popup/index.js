@@ -18,42 +18,32 @@ function createPicker() {
     return EmojiPicker.init();
 }
 
-const wait = (ms) => new Promise((func) => {
-    setTimeout(func, ms);
-});
-
 /**
- * Focus element.
+ * Emoji Mart renders asynchronously and can try to autofocus before the popup opens.
+ * Retry for up to a second until the search field can receive keyboard input.
  *
- * Needs to retry, because sometimes this does not work.
- *
- * By default it retries 20x in 50ms intervals, i.e. 1 second.
- *
- * @public
- * @param {HTMLElement} element the element to focus
- * @param {number} [retries] how often to retry at most
- * @param {number} [delay] how many ms to re-check
- * @returns {Promise<void>}
+ * @param {HTMLElement} picker The emoji-mart component.
+ * @param {number} [retries] Remaining attempts at 50 ms intervals.
  */
-export async function focusElement(element, retries = 20, delay = 50) {
-    element.focus();
-
-    await wait();
-
-    // if element is focused, we are lucky
-    if (document.activeElement === element) {
-        console.log(element, "focused with", retries, "retries left, at delay", delay);
+function focusSearch(picker, retries = 20) {
+    const { shadowRoot } = picker;
+    // Leave focus alone if Emoji Mart set it or the user already tabbed away.
+    const activeElement = document.activeElement === picker ? shadowRoot?.activeElement : document.activeElement;
+    if (activeElement && activeElement !== document.body && document.hasFocus()) {
         return;
     }
 
-    if (retries <= 0) {
-        throw new TypeError("no re-tries left for focusing"); // will be converted into rejected promise
+    const input = shadowRoot?.querySelector("input[type=search]");
+    if (input instanceof HTMLInputElement) {
+        input.focus({ preventScroll: true });
+        if (shadowRoot?.activeElement === input && document.hasFocus()) {
+            return;
+        }
     }
 
-    await wait(delay);
-
-    // retry
-    return focusElement(element, retries - 1, delay);
+    if (retries > 0) {
+        setTimeout(() => focusSearch(picker, retries - 1), 50);
+    }
 }
 
 /**
@@ -86,6 +76,8 @@ createPicker().then(async () => {
     if (!(emojiMartComponent instanceof HTMLElement)) {
         throw new TypeError("Emoji-mart component is not created, but should already have been!");
     }
+
+    focusSearch(emojiMartComponent);
 
     if (popupType === EnvironmentDetector.POPUP_TYPE.OVERFLOW ||
         popupType === EnvironmentDetector.POPUP_TYPE.NEW_PAGE) {
